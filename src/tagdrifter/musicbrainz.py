@@ -74,6 +74,7 @@ MAX_BROWSE_PAGES = 3
 # track on each; enough to tell which releases a file's audio could have come from.
 RECORDING_INC = "releases+media"
 MAX_TRACK_LOOKUPS = 10  # requests per click on *Look up these tracks* (about 15 s)
+MAX_GROUP_LOOKUPS = 200  # release groups per *Look up release groups* run (1-3 requests each)
 _ISRC = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
 
 
@@ -459,6 +460,43 @@ def lookup_tracks(
         else:
             store.save_mb_lookup(kind, key, data)
             result.fetched += 1
+    return result
+
+
+def lookup_release_groups(
+    store: Store,
+    client: MusicBrainzClient,
+    mbids: Iterable[str],
+    *,
+    limit: int = MAX_GROUP_LOOKUPS,
+    stop: threading.Event | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> SyncResult:
+    """Browse the release groups someone asked for that were never looked up (at most
+    `limit`), into the cache; cached ones are skipped (a bulk run never refetches). Stops at
+    the first MusicBrainzError, or when `stop` is set; keeps what it fetched."""
+    wanted = list(dict.fromkeys(m.lower() for m in mbids if is_mbid(m)))
+    cached = store.mb_release_group_ids()
+    todo = [m for m in wanted if m not in cached][:limit]
+    result = SyncResult(due=len(todo), skipped=len(wanted) - len(todo))
+    for i, mbid in enumerate(todo):
+        if stop is not None and stop.is_set():
+            break
+        if progress is not None:
+            progress(i, len(todo))
+        try:
+            data = client.release_group_releases(mbid)
+        except MusicBrainzError as exc:
+            result.error = str(exc)
+            result.retry_after = exc.retry_after
+            break
+        store.save_mb_release_group(mbid, data)
+        if data["releases"]:
+            result.fetched += 1
+        else:
+            result.not_found += 1
+    if progress is not None:
+        progress(result.fetched + result.not_found, len(todo))
     return result
 
 

@@ -270,6 +270,10 @@ a.tile:hover { border-color: var(--accent); text-decoration: none; }
 .group-path { font-weight: 600; }
 .group-checks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .check-chip { font-size: 0.8rem; color: var(--muted); }
+.suggestions .details { margin-top: 6px; }
+.suggestions code.mbid { font-size: 0.8rem; user-select: all; }
+.plain-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.view-links { margin: 12px 0 8px; }
 .group-issues > summary { color: var(--accent); font-size: 0.9rem; margin-top: 4px; }
 .group-issues .issues { margin-top: 8px; }
 .group-issues .issue { background: var(--bg); }

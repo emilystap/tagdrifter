@@ -1,0 +1,98 @@
+{#- Albums tagged with a release that has a release comment, and the release of the same
+    release group suggested in its place (library.release_suggestions). Expects
+    `suggestions`, `total`, `counts` (by status), `show`, `pending_groups`, `group_status`,
+    `tolerance_s`. -#}
+{% extends "base.html" %}
+{% block title %}Release suggestions · Library · Tag Drifter{% endblock %}
+{% macro fit_note(fit, files) -%}
+  {{ fit.fits }} of {{ files }} fit
+  {%- if fit.off %}, {{ fit.off }} off{% endif %}
+  {%- if fit.unknown %}, {{ fit.unknown }} without a length{% endif %}
+  {%- if fit.no_file %}, {{ fit.no_file }} track{% if fit.no_file != 1 %}s{% endif %} without a file{% endif %}
+{%- endmacro %}
+{% block content %}
+<p class="muted small crumbs"><a href="/library">Library</a> /</p>
+<section class="panel">
+  <h2>Release suggestions</h2>
+  <p class="small">
+    Albums tagged with a release that has a release comment (MusicBrainz’s disambiguation,
+    Picard’s <code>%_releasecomment%</code>), and the release of the same release group
+    without one whose track lengths fit the files at least as well (within {{ tolerance_s }} s).
+    Ties go to the files’ own recordings, then official, digital, and the date and country
+    closest to the tagged release.
+  </p>
+  <p class="muted small">
+    Tag Drifter doesn’t retag. Open the suggested release and send it to Picard with the
+    <em>Tagger</em> button on musicbrainz.org (or paste its link into Picard’s search box),
+    move the files onto it and save. The next scan picks up the new tags.
+  </p>
+  {% include "_group_lookups.html" %}
+</section>
+
+{% if total %}
+<p class="small view-links">
+  {% for key, label in [("", "All"), ("suggested", "Suggested"), ("keep", "Keep"), ("pending", "Not looked up")] %}
+    {% set n = total if not key else counts.get(key, 0) %}
+    {% if key == show %}<strong>{{ label }} ({{ n }})</strong>{% else %}<a href="/library/releases{{ '?show=' ~ key if key }}">{{ label }} ({{ n }})</a>{% endif %}{% if not loop.last %} · {% endif %}
+  {% endfor %}
+</p>
+<ul class="groups suggestions">
+  {% for s in suggestions %}
+  <li class="group">
+    <div class="group-head">
+      {% if s.status == "suggested" %}<span class="badge ok">suggested</span>
+      {% elif s.status == "keep" %}<span class="badge">keep</span>
+      {% else %}<span class="badge info">not looked up</span>{% endif %}
+      <a class="path group-path" href="/library/album?folder={{ s.folder | urlencode }}">{{ s.folder }}</a>
+    </div>
+    <dl class="details small">
+      <dt>Tagged</dt>
+      <dd>
+        <a href="{{ s.current_url }}" rel="noreferrer" target="_blank">{{ s.current.title }}</a>
+        <span class="muted">({{ s.comment }})</span>
+        {% if s.tagged %}<div class="muted">{{ s.tagged.label }} · {{ fit_note(s.tagged, s.comparison.files) }}</div>{% endif %}
+      </dd>
+      <dt>Suggested</dt>
+      {% if s.suggested %}
+        <dd>
+          <a href="{{ s.suggested.url }}" rel="noreferrer" target="_blank">{{ s.suggested.label }}</a>
+          {% if s.suggested.raw("status") and s.suggested.raw("status") != "Official" %}<span class="badge warning">{{ s.suggested.raw("status") }}</span>{% endif %}
+          <div class="muted">
+            {{ fit_note(s.suggested, s.comparison.files) }}
+            {%- if s.suggested.raw("barcode") %} · barcode {{ s.suggested.raw("barcode") }}{% endif %}
+          </div>
+          <div><code class="mbid">{{ s.suggested.release.id }}</code></div>
+          {% if s.recordings_differ %}
+            <div class="rename-problem">{{ s.recordings_differ }} file{% if s.recordings_differ != 1 %}s{% endif %} would get another recording MBID.</div>
+          {% endif %}
+          {% if s.others %}
+            <details>
+              <summary>{{ s.others | length }} more without a comment</summary>
+              <ul class="plain-list">
+                {% for f in s.others %}
+                  {% set other = s.comparison.files - f.same_recordings %}
+                  <li><a href="{{ f.url }}" rel="noreferrer" target="_blank">{{ f.label }}</a>{% if other %} <span class="muted">({{ other }} other recording{% if other != 1 %}s{% endif %})</span>{% endif %}</li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </dd>
+      {% elif s.status == "keep" %}
+        <dd class="muted">
+          No release without a comment fits as well{% if s.with_comment %}; {{ s.with_comment }} other release{% if s.with_comment != 1 %}s{% endif %} with a comment do{% endif %}.
+          <a href="/library/album?folder={{ s.folder | urlencode }}#group-{{ s.group_id }}">Compare</a>
+        </dd>
+      {% else %}
+        <dd class="muted">The <a href="{{ s.group_url }}" rel="noreferrer" target="_blank">release group</a> isn’t looked up yet.</dd>
+      {% endif %}
+    </dl>
+    {% if s.incomplete %}<p class="muted small">Only the first {{ s.comparison.fits | length }} of {{ s.comparison.release_count }} releases in the group were looked up, so a better one may be missing.</p>{% endif %}
+  </li>
+  {% else %}
+  <li class="muted">Nothing to show here.</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">No album is tagged with a release that has a release comment{% if not settings.musicbrainz_enabled %} (with MusicBrainz lookups off, no release is cached to tell){% endif %}.</p>
+{% endif %}
+{% endblock %}

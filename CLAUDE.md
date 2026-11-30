@@ -114,7 +114,7 @@ present, are in the git-ignored `CLAUDE.local.md`.
      click-through links. Dashboard panel + `POST /notify/test`. Another service = a class
      with `describe()` and `send(Notification)`.
    - **Next**: 6c (retagging; "retag to the release that fits" could start from 6d's
-     results) or 7b (embedded cover art, mostly cosmetic); later AcoustID (6d).
+     results and the release suggestions) or 7b (embedded cover art, mostly cosmetic); later AcoustID (6d).
    - Later: ntfy/webhook notifiers.
    - 5f ✅ Bulk renames (for libraries with hundreds of `path.track_location` issues).
      `/issues` (album view, fix on) has a checkbox per renamable card (`form="bulk-form"`) and
@@ -329,6 +329,25 @@ present, are in the git-ignored `CLAUDE.local.md`.
        Magic) is a 1998 CD plus the 2023 Deluxe Edition's two live bonus tracks; Let Me Go's
        ISRC is also on a second recording (3:30), while the tagged one is 3:56. A browse by recording (`/release?recording=`) has no
        track lengths with `inc=media`, so it's no use here.
+     - ✅ Release suggestions, for albums tagged with a release that has a release comment
+       (disambiguation; Picard's `%_releasecomment%`, often put in folder names with
+       `$set(albumversion,%_releasecomment%)`). `library.release_suggestions` (albums with one
+       cached release whose `disambiguation` is set) → `suggest_release`: among the group
+       browse's releases that `fits_as_well` as the tagged one (no fewer fits, no more off /
+       unmatched / tracks without a file; with the tagged release missing from a cut-off
+       browse, every file must fit and every track have a file), the best without a comment
+       by `_preference`: files' own recordings (`ReleaseFit.same_recordings`), Official,
+       Digital Media only, date then country nearest the tagged release's, mean difference.
+       Status `pending` (group not cached) / `suggested` / `keep`. `/library/releases`
+       (`release_suggestions.html`, `?show=`), *Look up release groups*
+       (`POST /library/releases/lookup`): `MusicBrainzSync.start_group_lookups` runs
+       `musicbrainz.lookup_release_groups` in a thread holding the click lock (so 6d clicks
+       are refused meanwhile), only groups never cached (bulk never refetches), at most
+       `MAX_GROUP_LOOKUPS` (200) a click, stops at the first error (pausing lookups) or on
+       *Stop*; `_group_lookups.html` polls `/library/releases/status?watching=1`, which
+       answers `HX-Refresh` when done. No rescan (the checks don't read group browses). CLI:
+       `tagdrifter releases [--lookup] [--show S] [--json]`. Read-only: retagging stays with
+       Picard (or 6c, which could start from these suggestions).
      - Later: AcoustID fingerprints (Chromaprint `fpcalc` on the audio, then
        the AcoustID API) to identify the recording from the audio itself, when the tags or
        lengths can't. Open points: needs `fpcalc` in the image and an AcoustID API key

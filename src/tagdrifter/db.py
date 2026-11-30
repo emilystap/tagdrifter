@@ -742,6 +742,11 @@ class Store:
         ).fetchone()
         return (json.loads(zlib.decompress(row["data"])), row["fetched_at"]) if row else None
 
+    def mb_release_group_ids(self) -> dict[str, str]:
+        """{release group MBID: fetched_at} of every cached release group browse."""
+        rows = self.conn.execute("SELECT mbid, fetched_at FROM mb_release_groups")
+        return {r["mbid"]: r["fetched_at"] for r in rows}
+
     def save_mb_lookup(self, kind: str, key: str, data: Mapping[str, Any] | None) -> None:
         """Cache a per-track lookup (kind 'recording' or 'isrc'); None = not found."""
         blob = zlib.compress(json.dumps(data, ensure_ascii=False).encode()) if data else None

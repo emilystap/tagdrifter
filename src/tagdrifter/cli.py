@@ -1,5 +1,5 @@
-"""Command line interface: `tagdrifter scan | issues | rename | refresh | secondary | triage |
-checks | scans | serve | hash-password`."""
+"""Command line interface: `tagdrifter scan | issues | rename | refresh | releases | secondary |
+triage | checks | scans | serve | hash-password`."""
 
 from __future__ import annotations
 
@@ -17,11 +17,12 @@ from pathlib import Path
 
 from . import __version__, library, secondary, triage
 from .checks import REGISTRY
+from .checks.builtin_musicbrainz import DEFAULT_TOLERANCE_SECONDS
 from .config import Settings, load_settings
 from .core import is_mbid
 from .core.secondary import EXCLUSION_KINDS, Exclusion, normalize_extension, plan_fingerprint
 from .db import IssueFilter, Store
-from .musicbrainz import client_for, refresh_releases
+from .musicbrainz import client_for, lookup_release_groups, refresh_releases
 from .renamer import RenameError, apply_albums, library_writable, plan_albums
 from .scanner import ScanProgress, run_scan
 from .secondary_write import SyncError, apply_sync
@@ -308,6 +309,76 @@ def cmd_refresh(settings: Settings, args: argparse.Namespace) -> int:
         rescan = argparse.Namespace(full=False, reason="musicbrainz")
         return cmd_scan(settings, rescan) or (1 if result.error else 0)
     return 1 if result.error else 0
+
+
+def cmd_releases(settings: Settings, args: argparse.Namespace) -> int:
+    """Albums tagged with a release that has a release comment, and the release of the same
+    release group without one that fits the files as well (library.release_suggestions).
+    `--lookup` first browses the release groups never looked up."""
+    options = settings.options_for("mb.duration")
+    tolerance = round(1000 * float(options.get("tolerance_seconds", DEFAULT_TOLERANCE_SECONDS)))
+    error = None
+    with Store(settings.database_path) as store:
+        found = library.release_suggestions(store, tolerance)
+        pending = sorted({s.group_id for s in found if s.status == "pending"})
+        if args.lookup and pending:
+            if not settings.musicbrainz_enabled:
+                print("error: MusicBrainz lookups are off; set [musicbrainz] enabled = true.",
+                      file=sys.stderr)  # fmt: skip
+                return 2
+            print(f"Looking up {len(pending)} release groups…", file=sys.stderr)
+            stop = threading.Event()
+            try:
+                result = lookup_release_groups(store, client_for(settings), pending, stop=stop)
+            except KeyboardInterrupt:
+                stop.set()
+                return 130
+            error = result.error
+            found = library.release_suggestions(store, tolerance)
+    shown = [s for s in found if not args.show or s.status == args.show]
+    if args.json:
+        print(json.dumps([_suggestion_json(s) for s in shown], ensure_ascii=False, indent=2))
+    else:
+        for s in shown:
+            print(s.folder)
+            print(f"  tagged:    {s.current.id}  ({s.comment})")
+            if s.suggested:
+                print(f"  suggested: {s.suggested.release.id}  {s.suggested.label}")
+                if s.recordings_differ:
+                    print(f"             {s.recordings_differ} file(s) would get another "
+                          "recording MBID")  # fmt: skip
+            elif s.status == "keep":
+                print("  keep:      no release without a comment fits as well")
+            else:
+                print("  release group not looked up yet (--lookup)")
+        counts = Counter(s.status for s in found)
+        print(
+            f"{counts['suggested']} suggested, {counts['keep']} keep, "
+            f"{counts['pending']} not looked up, of {len(found)} albums with a release comment.",
+            file=sys.stderr,
+        )
+    if error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _suggestion_json(s: library.ReleaseSuggestion) -> dict:
+    return {
+        "folder": s.folder,
+        "status": s.status,
+        "tagged": {"id": s.current.id, "comment": s.comment},
+        "suggested": (
+            {
+                "id": s.suggested.release.id,
+                "label": s.suggested.label,
+                "url": s.suggested.url,
+                "recordings_differ": s.recordings_differ,
+            }
+            if s.suggested
+            else None
+        ),
+    }
 
 
 def cmd_triage(settings: Settings, args: argparse.Namespace) -> int:
@@ -664,6 +735,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     refresh.add_argument("--no-scan", action="store_true", help="don't rescan afterwards")
     refresh.set_defaults(func=cmd_refresh)
+
+    rel = sub.add_parser(
+        "releases",
+        help="suggest releases without a release comment for albums tagged with one",
+        description=(
+            "List albums tagged with a release that has a release comment (disambiguation), "
+            "each with the release of the same release group without one whose track "
+            "lengths fit the files as well. From the cache; --lookup first browses release "
+            "groups never looked up (one to three requests each). Doesn't retag."
+        ),
+    )
+    rel.add_argument("--lookup", action="store_true", help="look up missing release groups")
+    rel.add_argument("--show", choices=("suggested", "keep", "pending"), help="only these")
+    rel.add_argument("--json", action="store_true", help="print JSON")
+    rel.set_defaults(func=cmd_releases)
 
     second = sub.add_parser(
         "secondary",

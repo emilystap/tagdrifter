@@ -44,6 +44,7 @@ uv run tagdrifter checks                 # available checks and whether they're 
 uv run tagdrifter scans                  # scan history
 uv run tagdrifter rename --dry-run       # proposed renames for every album (bulk; see below)
 uv run tagdrifter refresh "Artist/Album"   # look its release up on MusicBrainz again
+uv run tagdrifter releases --lookup      # releases without a release comment that fit as well
 uv run tagdrifter secondary              # what keeping the secondary library in step would change
 uv run tagdrifter secondary --apply      # ...and make those changes (needs [secondary] sync)
 uv run tagdrifter triage                 # what triage would do with the triage folder
@@ -85,6 +86,16 @@ file. Ctrl+C during a scan keeps the tags read so far, so the next scan picks up
   these tracks* asks MusicBrainz which other releases (singles, compilations) their
   recordings are on, and which other recordings share their ISRC: at most 10 requests a
   click, cached.
+- **Release suggestions** (*Library* → *Release suggestions*, or `tagdrifter releases`):
+  albums tagged with a release that has a release comment (MusicBrainz's disambiguation,
+  Picard's `%_releasecomment%`, e.g. "Amazon digital booklet version"), each with the release
+  of the same release group without a comment whose track lengths fit the files at least as
+  well. Ties go to the files' own recordings, then official, digital, and the date and
+  country closest to the tagged release; a warning says when retagging would change recording
+  MBIDs. *Look up release groups* fetches the release groups never looked up (one to three
+  requests each, one at a time, in the background; cached and never refreshed). Tag Drifter
+  doesn't retag: open the suggested release on musicbrainz.org and send it to Picard with its
+  *Tagger* button.
 - **Scans**: scan history, 50 per page, with why each scan ran (*Scan now*, schedule,
   command line, after renames, undo or MusicBrainz lookups), files read and issues
   opened/resolved; the new count links to the issues first seen in that scan

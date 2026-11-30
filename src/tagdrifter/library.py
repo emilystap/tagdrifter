@@ -311,6 +311,7 @@ class ReleaseFit:
     mean_ms: float  # mean absolute difference among matched files
     tagged: bool  # the files are tagged with this release
     fitting: frozenset[str] = frozenset()  # paths of the files that fit
+    same_recordings: int = 0  # matched files whose recording MBID is the track's
 
     @property
     def label(self) -> str:
@@ -360,10 +361,16 @@ class GroupComparison:
 
 
 def compare_release_group(
-    store: Store, album: AlbumDetail, release_group_id: str, tolerance_ms: int
+    store: Store,
+    album: AlbumDetail,
+    release_group_id: str,
+    tolerance_ms: int,
+    *,
+    tracks: bool = True,
 ) -> GroupComparison | None:
     """Rank the cached releases of a release group by how well their track lengths fit the
-    album's files; None if the group hasn't been looked up."""
+    album's files; None if the group hasn't been looked up. `tracks=False` leaves out the
+    track-by-track view."""
     cached = store.mb_release_group(release_group_id)
     if cached is None:
         return None
@@ -385,7 +392,11 @@ def compare_release_group(
         fits=tuple(fits),
         tolerance_ms=tolerance_ms,
         files=len(files),
-        tracks=None if fits_all or not fits else track_sources(store, files, fits, tolerance_ms),
+        tracks=(
+            None
+            if fits_all or not fits or not tracks
+            else track_sources(store, files, fits, tolerance_ms)
+        ),
     )
 
 
@@ -400,7 +411,7 @@ def fit_release(
     used: set[str] = set()
     diffs: list[int] = []
     fitting: set[str] = set()
-    unknown = unmatched = 0
+    unknown = unmatched = same = 0
     for f in files:
         candidates = (
             release.track_by_id(f.tag("musicbrainz_releasetrackid")),
@@ -414,6 +425,7 @@ def fit_release(
             unmatched += 1
             continue
         used.add(track.id)
+        same += track.recording_id == f.tag("musicbrainz_trackid").lower()
         if not track.length_ms or not f.meta.length_ms:
             unknown += 1
         else:
@@ -431,7 +443,164 @@ def fit_release(
         mean_ms=sum(diffs) / len(diffs) if diffs else 0.0,
         tagged=tagged,
         fitting=frozenset(fitting),
+        same_recordings=same,
     )
+
+
+# --- Release suggestions -----------------------------------------------------------------
+# Albums tagged with a release that has a release comment (MusicBrainz's disambiguation,
+# Picard's %_releasecomment%, e.g. "Amazon digital booklet version") are often tagged with a
+# sibling of the release the files really are. From the cached release group browse (6d),
+# suggest a release of the same group without a comment that fits the files at least as well.
+# Tag Drifter doesn't retag: the suggestion links to the release, for Picard.
+
+DIGITAL_FORMATS = frozenset({"Digital Media"})
+
+
+@dataclass(frozen=True)
+class ReleaseSuggestion:
+    folder: str
+    artist: str
+    current: MbRelease  # the release the files are tagged with (from the release cache)
+    group_id: str
+    comparison: GroupComparison | None  # None: the release group isn't looked up yet
+    tagged: ReleaseFit | None = None  # the tagged release's fit (None: not in the browse)
+    suggested: ReleaseFit | None = None  # the best release without a comment, if any
+    others: tuple[ReleaseFit, ...] = ()  # other releases without a comment that fit as well
+    with_comment: int = 0  # releases with a comment that fit as well (besides the tagged one)
+
+    @property
+    def status(self) -> str:
+        """ "pending" (release group not looked up), "suggested" or "keep"."""
+        if self.comparison is None:
+            return "pending"
+        return "suggested" if self.suggested else "keep"
+
+    @property
+    def comment(self) -> str:
+        return str(self.current.raw.get("disambiguation") or "")
+
+    @property
+    def current_url(self) -> str:
+        return f"{MUSICBRAINZ_URL}/release/{self.current.id}"
+
+    @property
+    def group_url(self) -> str:
+        return f"{MUSICBRAINZ_URL}/release-group/{self.group_id}"
+
+    @property
+    def incomplete(self) -> bool:
+        """The browse stopped before the last release of the group (MAX_BROWSE_PAGES)."""
+        c = self.comparison
+        return c is not None and c.release_count > len(c.fits)
+
+    @property
+    def recordings_differ(self) -> int:
+        """Files whose recording MBID the suggested release doesn't have for their track
+        (retagging changes them, and what scrobbles match on)."""
+        if self.suggested is None or self.comparison is None:
+            return 0
+        return self.comparison.files - self.suggested.same_recordings
+
+
+def release_suggestions(store: Store, tolerance_ms: int) -> list[ReleaseSuggestion]:
+    """Every album tagged with one release that has a release comment, with the release
+    suggested in its place (from cached lookups only), in folder order."""
+    albums = [a for a in album_summaries(store) if len(a.release_ids) == 1]
+    releases = store.mb_releases(a.release_ids[0] for a in albums)
+    found = []
+    for summary in albums:
+        data = releases.get(summary.release_ids[0])
+        if not data or not str(data.get("disambiguation") or "").strip():
+            continue
+        current = MbRelease.from_json(data)
+        if not is_mbid(current.release_group_id):
+            continue
+        album = album_detail(store, summary.folder)
+        if album is None or not album.readable:
+            continue
+        comparison = compare_release_group(
+            store, album, current.release_group_id, tolerance_ms, tracks=False
+        )
+        found.append(
+            suggest_release(summary.folder, summary.artist, current, album.readable, comparison)
+        )
+    return found
+
+
+def suggest_release(
+    folder: str,
+    artist: str,
+    current: MbRelease,
+    files: Sequence[TrackFile],
+    comparison: GroupComparison | None,
+) -> ReleaseSuggestion:
+    """Pick, among the group's releases that fit the files at least as well as the tagged
+    one, the best one without a release comment."""
+    base = ReleaseSuggestion(folder, artist, current, current.release_group_id, comparison)
+    if comparison is None:
+        return base
+    tagged = next((f for f in comparison.fits if f.release.id == current.id), None)
+    good = [
+        f
+        for f in comparison.fits
+        if f.release.id != current.id and fits_as_well(f, tagged, len(files))
+    ]
+    plain = sorted(
+        (f for f in good if not f.raw("disambiguation").strip()),
+        key=lambda f: _preference(f, current, len(files)),
+    )
+    return replace(
+        base,
+        tagged=tagged,
+        suggested=plain[0] if plain else None,
+        others=tuple(plain[1:]),
+        with_comment=len(good) - len(plain),
+    )
+
+
+def fits_as_well(fit: ReleaseFit, tagged: ReleaseFit | None, files: int) -> bool:
+    """Every file is on the release and none fits worse than on the tagged release (with
+    no tagged release to compare with: every file fits and every track has a file)."""
+    if tagged is None:
+        return fit.fits == files and not fit.unmatched and not fit.no_file
+    return (
+        fit.fits >= tagged.fits
+        and fit.off <= tagged.off
+        and fit.unmatched <= tagged.unmatched
+        and fit.no_file <= tagged.no_file
+    )
+
+
+def _preference(fit: ReleaseFit, current: MbRelease, files: int) -> tuple:
+    """Best first: the files' own recordings, official, digital (like most downloads), the
+    date and country closest to the tagged release's, then the closest lengths."""
+    formats = {m.format for m in fit.release.media}
+    return (
+        files - fit.same_recordings,
+        fit.raw("status") != "Official",
+        not formats <= DIGITAL_FORMATS,
+        _date_distance(fit.raw("date"), str(current.raw.get("date") or "")),
+        fit.raw("country") != str(current.raw.get("country") or ""),
+        fit.mean_ms,
+        fit.release.id,
+    )
+
+
+def _date_distance(a: str, b: str) -> int:
+    """Rough days between two MusicBrainz dates (YYYY, YYYY-MM or YYYY-MM-DD); missing
+    dates sort last."""
+
+    def days(value: str) -> int | None:
+        parts = value.split("-")
+        try:
+            y, m, d = (int(p) for p in [*parts, "1", "1"][:3])
+        except ValueError:
+            return None
+        return y * 372 + (m - 1) * 31 + (d - 1)
+
+    da, db = days(a), days(b)
+    return abs(da - db) if da is not None and db is not None else 1 << 30
 
 
 # --- Track by track (6d follow-up) -----------------------------------------------------

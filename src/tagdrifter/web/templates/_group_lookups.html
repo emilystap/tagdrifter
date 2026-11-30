@@ -1,0 +1,33 @@
+{#- Bulk release group lookups on the release suggestions page: the button, then progress
+    (polls itself while running; the status route reloads the page when they finish).
+    Expects `group_status` (mbsync.GroupLookupStatus), `pending_groups`, `message`. -#}
+{% set st = group_status %}
+<div id="group-lookups"{% if st.running %} hx-get="/library/releases/status?watching=1" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if not settings.musicbrainz_enabled %}
+    <p class="muted small">MusicBrainz lookups are off (<code>[musicbrainz] enabled</code>), so release groups can’t be looked up.</p>
+  {% elif st.running %}
+    <p>
+      Looking up release groups: {{ st.done }} of {{ st.total }} done…
+      <button class="button compact" hx-post="/library/releases/stop" hx-target="#group-lookups" hx-swap="outerHTML">Stop</button>
+    </p>
+  {% elif pending_groups %}
+    {% set n = [pending_groups | length, max_group_lookups] | min %}
+    {% set minutes = (n * (settings.musicbrainz_interval or 1.5) / 60) | round(0, "ceil") | int %}
+    <form hx-post="/library/releases/lookup" hx-target="#group-lookups" hx-swap="outerHTML" hx-disabled-elt="find button">
+      <button class="button" type="submit">Look up {{ n }} release group{% if n != 1 %}s{% endif %}</button>
+      <span class="muted small">
+        One request each (up to three for very large groups), one at a time: about {{ minutes }} minute{% if minutes != 1 %}s{% endif %}.
+        {% if pending_groups | length > n %}{{ pending_groups | length - n }} more after that.{% endif %}
+        Looked up once and kept; never refreshed automatically.
+      </span>
+    </form>
+  {% endif %}
+  {% if message %}<p class="muted small">{{ message }}</p>{% endif %}
+  {% if st.last and not st.running %}
+    {% if st.last.error %}
+      <p class="rename-problem small">Last lookups stopped: {{ st.last.error }}. MusicBrainz lookups are paused for a while.</p>
+    {% else %}
+      <p class="muted small">Last run: {{ st.last.fetched }} release group{% if st.last.fetched != 1 %}s{% endif %} looked up{% if st.last.not_found %}, {{ st.last.not_found }} not found{% endif %}.</p>
+    {% endif %}
+  {% endif %}
+</div>
