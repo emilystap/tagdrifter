@@ -20,6 +20,7 @@ files dropped there and moves albums someone confirms; a TriageWatcher moves the
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -51,7 +52,7 @@ from ..core.secondary import (
     proposals_fingerprint,
 )
 from ..db import FOLLOW_UP_REASONS, SCAN_REASONS, IssueFilter, Store
-from ..musicbrainz import MAX_TRACK_LOOKUPS, SyncResult
+from ..musicbrainz import MAX_GROUP_LOOKUPS, MAX_TRACK_LOOKUPS, SyncResult
 from ..notify import Notifications, NotifyError
 from ..renamer import (
     RenameError,
@@ -76,6 +77,7 @@ GROUP_PAGE_SIZE = 50  # albums per page when grouped
 SCAN_PAGE_SIZE = 50  # rows per page of scan history
 SECONDARY_LIST_LIMIT = 200  # rows per list of changes on /secondary
 SEVERITY_ORDER = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2}
+SUGGESTION_STATUSES = ("suggested", "keep", "pending")
 
 
 def get_store(request: Request) -> Iterator[Store]:
@@ -481,6 +483,76 @@ def create_app(settings: Settings, runner: ScanRunner | None = None) -> FastAPI:
             comparison=comparison,
             track_message=message,
             track_refused=refused,
+        )
+
+    @app.get("/library/releases", response_class=HTMLResponse)
+    def release_suggestions(request: Request, store: StoreDep, show: str = "") -> HTMLResponse:
+        """Albums tagged with a release that has a release comment, each with a release of
+        its release group without one that fits the files as well (from the cache)."""
+        found = library.release_suggestions(store, duration_tolerance_ms())
+        counts = Counter(s.status for s in found)
+        show = show if show in SUGGESTION_STATUSES else ""
+        return render(
+            request,
+            "release_suggestions.html",
+            page="library",
+            suggestions=[s for s in found if not show or s.status == show],
+            total=len(found),
+            counts=counts,
+            show=show,
+            pending_groups=sorted({s.group_id for s in found if s.status == "pending"}),
+            group_status=mb_sync.group_status(),
+            max_group_lookups=MAX_GROUP_LOOKUPS,
+            tolerance_s=f"{duration_tolerance_ms() / 1000:g}",
+            message="",
+        )
+
+    @app.post("/library/releases/lookup", response_class=HTMLResponse)
+    def release_suggestions_lookup(request: Request, store: StoreDep) -> HTMLResponse:
+        """*Look up release groups*: browse, in the background, the release groups of the
+        albums on the suggestions page that were never looked up."""
+        found = library.release_suggestions(store, duration_tolerance_ms())
+        groups = sorted({s.group_id for s in found if s.status == "pending"})
+        message = ""
+        try:
+            if not mb_sync.start_group_lookups(groups):
+                message = "Every release group is looked up already."
+        except LookupRefused as exc:
+            message = str(exc)
+        return render(
+            request,
+            "_group_lookups.html",
+            group_status=mb_sync.group_status(),
+            pending_groups=groups,
+            message=message,
+            max_group_lookups=MAX_GROUP_LOOKUPS,
+        )
+
+    @app.post("/library/releases/stop", response_class=HTMLResponse)
+    def release_suggestions_stop(request: Request) -> HTMLResponse:
+        mb_sync.stop_group_lookups()
+        return render(
+            request,
+            "_group_lookups.html",
+            group_status=mb_sync.group_status(),
+            pending_groups=(),
+            message="Stopping after the current release group…",
+            max_group_lookups=MAX_GROUP_LOOKUPS,
+        )
+
+    @app.get("/library/releases/status", response_class=HTMLResponse)
+    def release_suggestions_status(request: Request, watching: bool = False) -> Response:
+        """Polled while the bulk lookups run; reloads the page once they finish."""
+        status = mb_sync.group_status()
+        if watching and not status.running:
+            return Response(status_code=204, headers={"HX-Refresh": "true"})
+        return render(
+            request,
+            "_group_lookups.html",
+            group_status=status,
+            pending_groups=(),
+            message="",
+            max_group_lookups=MAX_GROUP_LOOKUPS,
         )
 
     def duration_tolerance_ms() -> int:

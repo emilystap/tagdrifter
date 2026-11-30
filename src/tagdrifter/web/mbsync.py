@@ -21,7 +21,10 @@ pause: *Refresh from MusicBrainz* (`refresh`, one request per release of the alb
 for releases fetched in the last few minutes), *Compare with other releases*
 (`lookup_release_group`, 1-3 requests, never repeated within `GROUP_REFETCH_AFTER`) and
 *Look up these tracks* (`lookup_tracks`, a recording and an ISRC lookup per file that fits
-no release in its release group, at most `MAX_TRACK_LOOKUPS` requests a click).
+no release in its release group, at most `MAX_TRACK_LOOKUPS` requests a click). *Look up
+release groups* on the release suggestions page (`start_group_lookups`) browses, in a
+background thread, the release groups of albums tagged with a release comment that were
+never looked up (at most `MAX_GROUP_LOOKUPS` a click, one at a time, never refetched).
 When anything was fetched, a rescan applies it to the mb.* checks (cheap: tags come from the
 cache).
 """
@@ -39,10 +42,12 @@ from datetime import UTC, datetime
 from ..config import Settings
 from ..db import Store
 from ..musicbrainz import (
+    MAX_GROUP_LOOKUPS,
     MusicBrainzClient,
     MusicBrainzError,
     SyncResult,
     client_for,
+    lookup_release_groups,
     lookup_tracks,
     refresh_releases,
     sync_releases,
@@ -81,6 +86,17 @@ class MbSyncStatus:
         return _time(self.next_background)
 
 
+@dataclass(frozen=True)
+class GroupLookupStatus:
+    """The bulk release group lookups (*Look up release groups*)."""
+
+    running: bool
+    done: int = 0
+    total: int = 0
+    last: SyncResult | None = None  # the last finished run
+    finished_at: float | None = None  # time.time()
+
+
 class MusicBrainzSync:
     def __init__(
         self,
@@ -112,6 +128,11 @@ class MusicBrainzSync:
         self._total = 0
         self._last: SyncResult | None = None
         self._finished_at: float | None = None
+        self._groups: threading.Thread | None = None  # bulk release group lookups
+        self._groups_stop = threading.Event()
+        self._groups_done = self._groups_total = 0
+        self._groups_last: SyncResult | None = None
+        self._groups_finished_at: float | None = None
 
     @property
     def enabled(self) -> bool:
@@ -131,6 +152,7 @@ class MusicBrainzSync:
 
     def shutdown(self) -> None:
         self._stop.set()
+        self._groups_stop.set()
 
     def after_scan(self, *, automatic: bool = False) -> bool:
         """After a scan someone started, look up everything due now. Automatic scans
@@ -214,6 +236,75 @@ class MusicBrainzSync:
             with self._lock:
                 self._pause(result.retry_after)
         return result
+
+    def start_group_lookups(self, mbids: Iterable[str]) -> int:
+        """Browse these release groups (those never looked up, at most `MAX_GROUP_LOOKUPS`)
+        in a background thread, because someone asked. Returns how many will be looked up.
+        Raises LookupRefused when lookups are off or paused, or another lookup is running.
+        A failure pauses lookups, as a failed run does."""
+        self._check_allowed()
+        with Store(self.settings.database_path) as store:
+            cached = store.mb_release_group_ids()
+        todo = [m for m in dict.fromkeys(m.lower() for m in mbids) if m not in cached]
+        if not todo:
+            return 0
+        if not self._click_lock.acquire(blocking=False):
+            raise LookupRefused("Another lookup is running; try again shortly.")
+        with self._lock:
+            self._groups_done, self._groups_total = 0, min(len(todo), MAX_GROUP_LOOKUPS)
+        self._groups_stop.clear()
+        self._groups = threading.Thread(
+            target=self._run_groups, args=(todo,), name="tagdrifter-mb-groups", daemon=True
+        )
+        self._groups.start()
+        return self._groups_total
+
+    def stop_group_lookups(self) -> None:
+        """Stop the bulk release group lookups after the current one."""
+        self._groups_stop.set()
+
+    def group_status(self) -> GroupLookupStatus:
+        with self._lock:
+            return GroupLookupStatus(
+                running=self._groups is not None and self._groups.is_alive(),
+                done=self._groups_done,
+                total=self._groups_total,
+                last=self._groups_last,
+                finished_at=self._groups_finished_at,
+            )
+
+    def wait_groups(self, timeout: float | None = None) -> None:
+        """Wait for the bulk release group lookups (for tests)."""
+        thread = self._groups
+        if thread is not None:
+            thread.join(timeout)
+
+    def _run_groups(self, mbids: list[str]) -> None:
+        def progress(done: int, total: int) -> None:
+            with self._lock:
+                self._groups_done, self._groups_total = done, total
+
+        try:
+            with Store(self.settings.database_path) as store:
+                result = lookup_release_groups(
+                    store, self.client, mbids, stop=self._groups_stop, progress=progress
+                )
+        except Exception as exc:  # never let a bug here take down the app
+            log.exception("MusicBrainz release group lookups failed")
+            result = SyncResult(error=f"{type(exc).__name__}: {exc}")
+        finally:
+            self._click_lock.release()
+        log.info(
+            "MusicBrainz release groups: %d looked up, %d not found%s",
+            result.fetched,
+            result.not_found,
+            f"; stopped: {result.error}" if result.error else "",
+        )
+        with self._lock:
+            self._groups_last = result
+            self._groups_finished_at = self._clock()
+            if result.error:
+                self._pause(result.retry_after)
 
     def refresh(self, mbids: Iterable[str]) -> SyncResult:
         """Look up these releases again now, because someone asked (refresh_releases skips
