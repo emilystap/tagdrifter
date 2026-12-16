@@ -110,6 +110,19 @@ def test_moves_a_clean_album_with_its_files_and_undoes_it(settings, lib, triage)
     ]
 
 
+def test_cover_file_check_sees_files_moving_in_and_already_there(settings, lib, triage) -> None:
+    settings = replace(settings, check_options={"album.cover_file": {"names": ["cover.jpg"]}})
+    doolittle(triage)
+    assert only(settings).status == READY  # its cover.jpg comes along
+    (triage / "new rip" / "cover.jpg").unlink()
+    album = only(settings)
+    assert album.status == CONFIRM
+    assert [i.check_id for i in album.issues] == ["album.cover_file"]
+    (lib / "Pixies/Doolittle").mkdir()
+    (lib / "Pixies/Doolittle/cover.jpg").write_bytes(b"jpg")
+    assert only(settings).status == READY
+
+
 def test_recently_changed_folders_wait(settings, triage) -> None:
     doolittle(triage)
     album = only(replace(settings, triage_settle=300))
