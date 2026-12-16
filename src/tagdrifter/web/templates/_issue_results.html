@@ -40,7 +40,7 @@
   {% for row in rows %}
   {% set g, changes = row.group, row.changes %}
   <li class="group">
-    {% set renamable = fix_enabled and (changes.folder or changes.split or changes.renamed_files) and not g.untagged %}
+    {% set renamable = fix_enabled and (changes.folder or changes.split or changes.renamed_files or changes.cover) and not g.untagged %}
     <div class="group-head">
       {% if renamable and candidates %}
         <input type="checkbox" name="album" value="{{ g.key }}" form="bulk-form" aria-label="Select {{ g.key }} for renaming">

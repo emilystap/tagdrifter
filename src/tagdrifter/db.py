@@ -81,7 +81,7 @@ MIGRATIONS: list[str] = [
     CREATE TABLE rename_moves (
         id       INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id INTEGER NOT NULL REFERENCES rename_batches(id),
-        kind     TEXT NOT NULL,         -- folder | file | sidecar | mkdir | rmdir
+        kind     TEXT NOT NULL,         -- folder | file | sidecar | cover | other | mkdir | rmdir
         src      TEXT NOT NULL,         -- library-relative; '' for mkdir
         dst      TEXT NOT NULL,         -- library-relative; '' for rmdir
         undone   INTEGER NOT NULL DEFAULT 0
@@ -532,14 +532,17 @@ class Store:
 
     def rename_candidates(self, filters: IssueFilter | None = None) -> list[str]:
         """Album folders matching `filters` that have proposed renames (open
-        path.track_location issues), all on MBID-tagged files: the albums whose cards offer
-        *Preview renames*. Ordered like the album cards."""
+        path.track_location issues, or album.cover_file ones with a new file name), all on
+        MBID-tagged files: the albums whose cards offer *Preview renames*. Ordered like the
+        album cards."""
         where, params = (filters or IssueFilter()).where()
         return [
             r[0]
             for r in self.conn.execute(
                 "SELECT album FROM issues WHERE resolved_scan IS NULL"
-                " AND check_id = 'path.track_location' AND album IS NOT NULL"
+                " AND (check_id = 'path.track_location' OR (check_id = 'album.cover_file'"
+                " AND json_extract(details_json, '$.expected') IS NOT NULL))"
+                " AND album IS NOT NULL"
                 f" AND album IN (SELECT {GROUP_KEY} FROM issues WHERE {where})"
                 " GROUP BY album HAVING SUM(CASE WHEN mbid_tagged = 0 THEN 1 ELSE 0 END) = 0"
                 " ORDER BY album COLLATE NOCASE, album",
@@ -817,7 +820,9 @@ class Store:
         """Recent batches, newest first, with how many tracks each moved."""
         return self.conn.execute(
             "SELECT b.*, (SELECT COUNT(*) FROM rename_moves m WHERE m.batch_id = b.id"
-            " AND m.kind = 'file') AS tracks FROM rename_batches b ORDER BY b.id DESC LIMIT ?",
+            " AND m.kind = 'file') AS tracks, (SELECT COUNT(*) FROM rename_moves m"
+            " WHERE m.batch_id = b.id AND m.kind = 'cover') AS covers"
+            " FROM rename_batches b ORDER BY b.id DESC LIMIT ?",
             (limit,),
         ).fetchall()
 

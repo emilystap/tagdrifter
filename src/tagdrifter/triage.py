@@ -56,6 +56,7 @@ from .core import (
     read_tags,
     resolve_release_collisions,
 )
+from .core.covers import cover_rename
 from .core.mbrelease import MbRelease
 from .core.metadata import ALBUM_ARTIST_KEYS, RECORDING_MBID_KEYS, first_tag
 from .db import Store
@@ -584,8 +585,10 @@ class _Planner:
             info = self.folders[rel]
             candidates = [("other", n) for n in info.other if str(rel / n) not in moved]
             candidates += [("folder", d) for d in info.subdirs if not self._has_audio(rel / d)]
+            cover = cover_rename(self.settings.cover_names, info.other)
             for kind, name in candidates:
-                dst = f"{album.target}/{name}"
+                new_name = cover[1] if cover and kind == "other" and name == cover[0] else name
+                dst = f"{album.target}/{new_name}"
                 if taken := self._taken(dst):
                     album.remarks.append(f"{rel / name} stays in triage: {taken} already exists.")
                     continue

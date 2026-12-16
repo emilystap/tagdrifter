@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from ..core import CurrentArtist, EmbeddedPicture, TrackMeta, audit_album_placement, is_mbid
+from ..core.covers import COVER_FILE_CHECK, cover_names, find_cover
 from ..core.mbrelease import MbRelease, current_credit_text
 from ..core.metadata import (
     ALBUM_ARTIST_KEYS,
@@ -361,20 +362,38 @@ class CoverArt(Check):
 
 @register
 class CoverFile(Check):
-    id = "album.cover_file"
+    id = COVER_FILE_CHECK
     scope = Scope.ALBUM
     description = (
         'Album folders without a cover image file, e.g. names = ["cover.jpg"] (any one of the '
-        "names will do, in any letter case). Off unless names is set."
+        "names will do), or (info) with one named a little differently, such as Cover.jpg or "
+        "cover.jpeg. Off unless names is set."
     )
 
     def run(self, ctx: AlbumContext) -> Iterable[Issue]:
-        names = self.options.get("names", [])
-        if isinstance(names, str):
-            names = [names]
-        present = {name.casefold() for name in ctx.other_files}
-        if names and not any(name.casefold() in present for name in names):
+        names = cover_names(self.options)
+        if not names:
+            return
+        found = find_cover(names, ctx.other_files)
+        if found is None:
             yield self.issue(ctx.rel_path, f"No {' or '.join(names)} in the folder")
+            return
+        name, files = found
+        if len(files) > 1:
+            yield self.issue(
+                ctx.rel_path,
+                f"{' and '.join(files)} could both be {name}; keep one",
+                severity=Severity.INFO,
+                files=files,
+            )
+        elif files[0] != name:
+            yield self.issue(
+                ctx.rel_path,
+                f"{files[0]} should be named {name}",
+                severity=Severity.INFO,
+                current=str(ctx.rel_path / files[0]),
+                expected=str(ctx.rel_path / name),
+            )
 
 
 @register

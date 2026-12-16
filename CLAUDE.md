@@ -197,8 +197,12 @@ present, are in the git-ignored `CLAUDE.local.md`.
        `~pictures` existed are skipped, not flagged. Different covers within an album
        aren't compared (that needs the image data).
      - `album.cover_file` (warning; off unless `names` is set, e.g. `["cover.jpg"]`): no
-       file with any of those names in the album folder, in any letter case. Its size isn't
-       checked (stored once per album). Triage fills `AlbumContext.other_files` with the files
+       file with any of those names in the album folder. Its size isn't checked (stored once
+       per album). Another spelling (letter case, `.jpeg` for `.jpg`; `core/covers.py`) is
+       info with `current` / `expected` paths: `rename_candidates` includes it, `plan_album`
+       adds a `cover` move (alone if need be; same MBID rules as any rename; not when every
+       track leaves the folder one by one) and triage uses the accepted name for the move.
+       Several variants and no accepted name: reported, never picked. Triage fills `AlbumContext.other_files` with the files
        in the target folder plus those moving in, so a cover that comes along counts.
      - `album.replaygain` (info; added after 6d): any `replaygain_*` / `r128_*_gain` tag on
        any track (`expect = "none"`, the default), naming invalid values (`NaN dB`,

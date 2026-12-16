@@ -256,3 +256,63 @@ def test_undo_that_stops_partway_is_marked_partial(settings, lib) -> None:
         with pytest.raises(RenameError) as refused:  # a refused plan moved nothing
             apply_plan(settings, store, "Pixies/doolittle (old)", "stale")
         assert not refused.value.partial
+
+
+# --- Cover file names ---------------------------------------------------------------------
+
+COVER = {"album.cover_file": {"names": ["cover.jpg"]}}
+GOOD = "Pixies/Doolittle/Pixies_Doolittle_01_Debaser.flac"
+
+
+@pytest.mark.parametrize("name", ["Cover.jpg", "cover.jpeg"])
+def test_renames_only_the_cover_and_undoes_it(tmp_path, name) -> None:
+    lib = tmp_path / "covers"
+    track(lib, GOOD)
+    (lib / "Pixies/Doolittle" / name).write_bytes(b"jpg")
+    settings = settings_for(lib, tmp_path, check_options=COVER, fix_enabled=True)
+    before = listing(lib)
+    _, issues = scan(settings)
+    assert issues["album.cover_file", "Pixies/Doolittle"].severity == "info"
+    off = replace(settings, disabled_checks=frozenset({"album.cover_file"}))
+    assert not plan(off, "Pixies/Doolittle").ok
+
+    with TestClient(create_app(settings)) as client:
+        page = client.get("/issues").text
+        assert "Preview renames" in page and "bulk-form" in page
+        assert "Preview renames" in client.get("/library/album?folder=Pixies/Doolittle").text
+        preview = client.get("/rename/preview", params={"album": "Pixies/Doolittle"}).text
+        assert "Rename the cover" in preview
+        bulk = client.post("/rename/bulk/preview", data={"album": "Pixies/Doolittle"}).text
+        assert "0 tracks, 1 cover renamed." in " ".join(bulk.split())
+
+    with Store(settings.database_path) as store:
+        assert store.rename_candidates() == ["Pixies/Doolittle"]
+        p = plan_album(settings, store, "Pixies/Doolittle")
+        assert [(m.kind, m.dst) for m in p.moves] == [("cover", "Pixies/Doolittle/cover.jpg")]
+        result = apply_plan(settings, store, "Pixies/Doolittle", p.fingerprint)
+        assert listing(lib) == [GOOD, "Pixies/Doolittle/cover.jpg"]
+        undo_batch(settings, store, result.batch_id)
+    assert listing(lib) == before
+
+
+def test_cover_is_renamed_along_with_its_folder(settings, lib) -> None:
+    settings = replace(settings, check_options=COVER)
+    (lib / "Pixies/doolittle (old)/cover.jpg").rename(lib / "Pixies/doolittle (old)/Cover.jpeg")
+    before = listing(lib)
+    scan(settings)
+    p = plan(settings, "Pixies/doolittle (old)")
+    assert p.summary == "2 tracks and the cover"
+    result = apply(settings, "Pixies/doolittle (old)")
+    assert "Pixies/Doolittle/cover.jpg" in listing(lib)
+    with Store(settings.database_path) as store:
+        undo_batch(settings, store, result.batch_id)
+    assert listing(lib) == before
+
+
+def test_cover_left_behind_by_every_track_is_not_renamed(settings, lib) -> None:
+    settings = replace(settings, check_options=COVER)
+    (lib / "Pixies/doolittle (old)/cover.jpg").rename(lib / "Pixies/doolittle (old)/Cover.jpeg")
+    track(lib, "Pixies/Doolittle/Pixies_Doolittle_03_Wave.flac", TITLE="Wave", TRACKNUMBER="3")
+    scan(settings)
+    p = plan(settings, "Pixies/doolittle (old)")
+    assert p.ok and not [m for m in p.moves if m.kind == "cover"]

@@ -123,6 +123,22 @@ def test_cover_file_check_sees_files_moving_in_and_already_there(settings, lib, 
     assert only(settings).status == READY
 
 
+@pytest.mark.parametrize("name", ["Cover.jpg", "cover.jpeg"])
+def test_cover_gets_its_standard_name(settings, lib, triage, name) -> None:
+    settings = replace(settings, check_options={"album.cover_file": {"names": ["cover.jpg"]}})
+    doolittle(triage)
+    (triage / "new rip" / "cover.jpg").rename(triage / "new rip" / name)
+    before = listing(triage)
+    album = only(settings)
+    assert album.status == READY and not album.notes
+    with Store(settings.database_path) as store:
+        result = move_album(settings, store, album)
+        assert "Pixies/Doolittle/cover.jpg" in listing(lib)
+        assert listing(triage) == []
+        undo_batch(settings, store, result.batch_id)
+    assert listing(triage) == before
+
+
 def test_recently_changed_folders_wait(settings, triage) -> None:
     doolittle(triage)
     album = only(replace(settings, triage_settle=300))

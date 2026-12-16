@@ -103,12 +103,16 @@ class AlbumChanges:
     folder: tuple[str, str] | None  # (current, expected) when every track agrees on a new folder
     split: bool  # tracks are expected in more than one other folder
     renamed_files: int  # tracks whose filename changes
+    cover: bool = False  # the cover file gets its standard name
 
 
 def album_changes(key: str, rows) -> AlbumChanges:
     expected_dirs = set()
     renamed = 0
+    cover = False
     for r in rows:
+        if r.check_id == "album.cover_file" and r.details.get("expected"):
+            cover = True
         if r.check_id != "path.track_location" or not r.details.get("expected"):
             continue
         expected = PurePosixPath(r.details["expected"])
@@ -117,13 +121,17 @@ def album_changes(key: str, rows) -> AlbumChanges:
         if not r.details.get("filename_ok", True):
             renamed += 1
     folder = (key, next(iter(expected_dirs))) if len(expected_dirs) == 1 else None
-    return AlbumChanges(folder=folder, split=len(expected_dirs) > 1, renamed_files=renamed)
+    return AlbumChanges(
+        folder=folder, split=len(expected_dirs) > 1, renamed_files=renamed, cover=cover
+    )
 
 
 def expected_location(check_id: str, subject: str, details: dict) -> tuple[str, str] | None:
     """(current, expected) for issues that propose a different path, else None."""
     if check_id == "path.track_location" and details.get("expected"):
         return subject, details["expected"]
+    if check_id == "album.cover_file" and details.get("expected"):
+        return details["current"], details["expected"]
     if check_id == "album.placement" and details.get("expected_artist_folder"):
         _, _, rest = subject.partition("/")
         expected = details["expected_artist_folder"]

@@ -247,10 +247,33 @@ def test_cover_file() -> None:
     (issue,) = CoverFile({"names": ["cover.jpg", "cover.png"]}).run(bare)
     assert issue.message == "No cover.jpg or cover.png in the folder"
     assert issue.subject == "Pixies/Doolittle"
-    for name in ("cover.jpg", "Cover.JPG", "cover.png"):
+    for name in ("cover.jpg", "cover.png"):
         having = replace(bare, other_files=("notes.txt", name))
         assert not list(CoverFile({"names": ["cover.jpg", "cover.png"]}).run(having))
     assert list(CoverFile({"names": "cover.jpg"}).run(replace(bare, other_files=("back.jpg",))))
+
+
+def test_cover_file_name() -> None:
+    def run(*files: str):
+        return list(
+            CoverFile({"names": ["cover.jpg", "cover.png"]}).run(
+                replace(album(song(1)), other_files=files)
+            )
+        )
+
+    for name, want in [
+        ("Cover.jpg", "cover.jpg"),
+        ("cover.jpeg", "cover.jpg"),
+        ("COVER.JPEG", "cover.jpg"),
+        ("Cover.PNG", "cover.png"),  # never to another format
+    ]:
+        (issue,) = run(name)
+        assert (issue.severity, issue.message) == ("info", f"{name} should be named {want}")
+        assert issue.details["expected"] == f"Pixies/Doolittle/{want}"
+    assert not run("cover.jpeg", "cover.png")  # an accepted name is there
+    (issue,) = run("Cover.jpg", "cover.jpeg")  # not ours to pick
+    assert issue.message == "Cover.jpg and cover.jpeg could both be cover.jpg; keep one"
+    assert "expected" not in issue.details
 
 
 CONSISTENT = ReplayGain({"expect": "consistent"})

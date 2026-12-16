@@ -225,8 +225,7 @@ def cmd_rename(settings: Settings, args: argparse.Namespace) -> int:
                     print(f"        {problem}")
         for plan in ok:
             folder = f" -> {plan.moves[0].dst}" if plan.moves[0].kind == "folder" else ""
-            n = plan.track_count
-            print(f"ok    {plan.album}{folder} ({n} track{'s' * (n != 1)})")
+            print(f"ok    {plan.album}{folder} ({plan.summary or 'the folder'})")
             if args.dry_run:
                 for m in plan.moves:
                     print(f"        {m.kind:<7} {m.src}\n                -> {m.dst}")
