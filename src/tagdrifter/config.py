@@ -35,6 +35,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .core.covers import COVER_FILE_CHECK, cover_names
+
 DEFAULT_CONFIG_PATHS = (Path("config.toml"), Path("/config/config.toml"))
 
 
@@ -105,6 +107,13 @@ class Settings:
 
     def options_for(self, check_id: str) -> Mapping[str, Any]:
         return self.check_options.get(check_id, {})
+
+    @property
+    def cover_names(self) -> tuple[str, ...]:
+        """Accepted cover file names; empty when the album.cover_file check is off."""
+        if COVER_FILE_CHECK in self.disabled_checks:
+            return ()
+        return cover_names(self.options_for(COVER_FILE_CHECK))
 
 
 def _parse_bool(value: str) -> bool:

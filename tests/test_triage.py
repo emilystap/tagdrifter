@@ -110,6 +110,35 @@ def test_moves_a_clean_album_with_its_files_and_undoes_it(settings, lib, triage)
     ]
 
 
+def test_cover_file_check_sees_files_moving_in_and_already_there(settings, lib, triage) -> None:
+    settings = replace(settings, check_options={"album.cover_file": {"names": ["cover.jpg"]}})
+    doolittle(triage)
+    assert only(settings).status == READY  # its cover.jpg comes along
+    (triage / "new rip" / "cover.jpg").unlink()
+    album = only(settings)
+    assert album.status == CONFIRM
+    assert [i.check_id for i in album.issues] == ["album.cover_file"]
+    (lib / "Pixies/Doolittle").mkdir()
+    (lib / "Pixies/Doolittle/cover.jpg").write_bytes(b"jpg")
+    assert only(settings).status == READY
+
+
+@pytest.mark.parametrize("name", ["Cover.jpg", "cover.jpeg"])
+def test_cover_gets_its_standard_name(settings, lib, triage, name) -> None:
+    settings = replace(settings, check_options={"album.cover_file": {"names": ["cover.jpg"]}})
+    doolittle(triage)
+    (triage / "new rip" / "cover.jpg").rename(triage / "new rip" / name)
+    before = listing(triage)
+    album = only(settings)
+    assert album.status == READY and not album.notes
+    with Store(settings.database_path) as store:
+        result = move_album(settings, store, album)
+        assert "Pixies/Doolittle/cover.jpg" in listing(lib)
+        assert listing(triage) == []
+        undo_batch(settings, store, result.batch_id)
+    assert listing(triage) == before
+
+
 def test_recently_changed_folders_wait(settings, triage) -> None:
     doolittle(triage)
     album = only(replace(settings, triage_settle=300))

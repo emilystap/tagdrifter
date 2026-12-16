@@ -109,7 +109,8 @@ file. Ctrl+C during a scan keeps the tags read so far, so the next scan picks up
   next one.
 
 - **Renames (opt-in)**: with `[fix] enabled = true` / `TAGDRIFTER_FIX=true` and the library
-  writable, album cards get *Preview renames*: every folder, track and `.lrc`/`.txt` move, or
+  writable, album cards get *Preview renames*: every folder, track, `.lrc`/`.txt` and
+  cover name (`album.cover_file`) change, or
   why the album can't be renamed. Only albums whose tracks are all MBID-tagged and unchanged
   since the last scan qualify, and nothing is ever overwritten. Applied renames are listed on
   the *Renames* page with *Undo*. To rename many albums at once, tick their cards (or "all
@@ -203,7 +204,8 @@ docker run -p 8080:8080 -v /path/to/music:/music:ro -v tagdrifter-data:/data tag
 | `tags.artist_mbid_count` | track | `ARTISTS` names and artist MBIDs differ in number (several MBIDs need an `ARTISTS` tag) |
 | `album.artist_mbid_count` | album | Same for `ALBUMARTISTS` and album artist MBIDs |
 | `album.duplicate_tracks` | album | Two files are the same track: same release track MBID, or same release, disc and track number (error) |
-| `album.cover_art` | album | Tracks without an embedded cover, or with pictures but none marked as the front cover; optionally covers smaller than `min_size` px. Read from the picture headers only, never the image |
+| `album.cover_art` | album | Tracks without an embedded cover, or with pictures but none marked as the front cover; optionally front covers smaller than `min_size` px, or any picture larger than `max_size` px (each is stored in every track). Read from the picture headers only, never the image |
+| `album.cover_file` | album | Album folders without a cover image file, such as `cover.jpg` (off until you set `names`). Other spellings (`Cover.jpg`, `cover.jpeg`) are reported as info, with a rename |
 | `album.missing_tracks` | album | Fewer tracks or discs than `TOTALTRACKS` / `TOTALDISCS` say (info; e.g. a single kept without its B-side) |
 | `album.replaygain` | album | Any ReplayGain / R128 gain tags, track gain alone included, naming invalid values such as `NaN dB` (info). Players turn tagged tracks down and leave the rest, so a partly tagged library jumps in volume. To keep gain tags, `expect = "consistent"` reports only tracks without them, invalid values, or an album gain that differs within a disc |
 | `mb.release_unknown` | album | Release MBID MusicBrainz doesn't have (deleted) or has merged into another (error) |

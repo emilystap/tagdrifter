@@ -189,12 +189,21 @@ present, are in the git-ignored `CLAUDE.local.md`.
        (Picard can number discs 2-3 of 2 when it skips a medium).
      - `album.cover_art` (warning; added after 6b): tracks with no embedded picture, or
        none of type 3 (front cover); `min_size` (px, off by default) flags small front
-       covers. `core/flac.py` reads only each PICTURE block's header (type, MIME, width,
+       covers, `max_size` (longer side, off by default) any larger picture, since each is
+       stored once per track. `core/flac.py` reads only each PICTURE block's header (type, MIME, width,
        height) and seeks past the image; stored as the `~pictures` pseudo-tag
        (`"3 image/jpeg 1200x1200"` per picture, empty = none). Pseudo-tags the reader records
        are `DERIVED_KEYS`; a cached file missing one is re-read once. Files read before
        `~pictures` existed are skipped, not flagged. Different covers within an album
        aren't compared (that needs the image data).
+     - `album.cover_file` (warning; off unless `names` is set, e.g. `["cover.jpg"]`): no
+       file with any of those names in the album folder. Its size isn't checked (stored once
+       per album). Another spelling (letter case, `.jpeg` for `.jpg`; `core/covers.py`) is
+       info with `current` / `expected` paths: `rename_candidates` includes it, `plan_album`
+       adds a `cover` move (alone if need be; same MBID rules as any rename; not when every
+       track leaves the folder one by one) and triage uses the accepted name for the move.
+       Several variants and no accepted name: reported, never picked. Triage fills `AlbumContext.other_files` with the files
+       in the target folder plus those moving in, so a cover that comes along counts.
      - `album.replaygain` (info; added after 6d): any `replaygain_*` / `r128_*_gain` tag on
        any track (`expect = "none"`, the default), naming invalid values (`NaN dB`,
        `inf dB`; some taggers write them). `expect = "consistent"` is for keeping gain tags:

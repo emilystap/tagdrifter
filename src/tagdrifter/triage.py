@@ -56,6 +56,7 @@ from .core import (
     read_tags,
     resolve_release_collisions,
 )
+from .core.covers import cover_rename
 from .core.mbrelease import MbRelease
 from .core.metadata import ALBUM_ARTIST_KEYS, RECORDING_MBID_KEYS, first_tag
 from .db import Store
@@ -584,8 +585,10 @@ class _Planner:
             info = self.folders[rel]
             candidates = [("other", n) for n in info.other if str(rel / n) not in moved]
             candidates += [("folder", d) for d in info.subdirs if not self._has_audio(rel / d)]
+            cover = cover_rename(self.settings.cover_names, info.other)
             for kind, name in candidates:
-                dst = f"{album.target}/{name}"
+                new_name = cover[1] if cover and kind == "other" and name == cover[0] else name
+                dst = f"{album.target}/{new_name}"
                 if taken := self._taken(dst):
                     album.remarks.append(f"{rel / name} stays in triage: {taken} already exists.")
                     continue
@@ -616,6 +619,28 @@ class _Planner:
             for name in f.audio
         )
 
+    def _other_files(self, album: TriageAlbum) -> tuple[str, ...]:
+        """Names of the non-audio files the album's library folder would hold: those there
+        already and those moving in."""
+        target = PurePosixPath(album.target)
+        names = {
+            PurePosixPath(m.dst).name
+            for m in album.moves
+            if m.kind in ("sidecar", "other") and PurePosixPath(m.dst).parent == target
+        }
+        try:
+            with os.scandir(self.library.joinpath(*target.parts)) as entries:
+                names |= {
+                    e.name
+                    for e in entries
+                    if e.is_file(follow_symlinks=False)
+                    and os.path.splitext(e.name)[1].lower() not in self.settings.audio_extensions
+                    and not any(fnmatchcase(e.name, p) for p in self.settings.ignore_patterns)
+                }
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        return tuple(sorted(names))
+
     def _run_checks(self, album, tracks, targets, existing, releases) -> None:
         settings = self.settings
         where: dict[str, str] = {}
@@ -638,7 +663,7 @@ class _Planner:
             PurePosixPath(album.target),
             tuple(sorted(library_ctx + contexts, key=lambda t: str(t.rel_path))),
             (),
-            (),
+            self._other_files(album),
             settings,
             releases,
         )

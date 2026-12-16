@@ -90,7 +90,7 @@ To turn it on:
 2. In `compose.yaml`, change the library mount from `:ro` to `:rw` and add
    `TAGDRIFTER_FIX: "true"` under `environment`, then recreate the container.
 3. On the *Issues* page, album cards with proposed renames get a *Preview renames* button. It
-   lists every move (folder, tracks, `.lrc`/`.txt` sidecars) and why an album can't be renamed,
+   lists every move (folder, tracks, `.lrc`/`.txt` sidecars, cover file name) and why an album can't be renamed,
    if it can't. *Rename* applies it, and a scan runs afterwards to update the issues.
 4. To rename many albums at once, tick their cards, or "all albums with renames matching these
    filters" (filter by artist first to do one artist), then *Preview together*. Albums that
@@ -335,7 +335,8 @@ the release is looked up (or the tags, with `artist_folder = "album_artist"`), a
 folder the album would be correctly placed in is used as it's spelled. `.lrc` and `.txt` files
 with a track's name follow the track. When every audio file in a triage folder belongs to the
 album, the folder's other files (artwork, logs, cue sheets) and folders without audio move into
-the album folder too, unless the name is taken there; then they stay in triage. Emptied triage
+the album folder too, unless the name is taken there; then they stay in triage. With
+`album.cover_file` set up, a `Cover.jpg` or `cover.jpeg` becomes `cover.jpg`. Emptied triage
 folders are removed.
 
 Each album's moves are listed on *Renames* (marked *from triage*), where *Undo* moves the files

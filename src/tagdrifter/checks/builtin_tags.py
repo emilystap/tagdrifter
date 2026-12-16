@@ -7,7 +7,8 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from ..core import CurrentArtist, TrackMeta, audit_album_placement, is_mbid
+from ..core import CurrentArtist, EmbeddedPicture, TrackMeta, audit_album_placement, is_mbid
+from ..core.covers import COVER_FILE_CHECK, cover_names, find_cover
 from ..core.mbrelease import MbRelease, current_credit_text
 from ..core.metadata import (
     ALBUM_ARTIST_KEYS,
@@ -318,15 +319,22 @@ class CoverArt(Check):
     scope = Scope.ALBUM
     description = (
         "Tracks without an embedded cover, with pictures but none marked as the front cover, "
-        "or (with min_size set) a front cover smaller than min_size pixels."
+        "a front cover smaller than min_size pixels, or any picture larger than max_size pixels "
+        "(both sizes off unless set)."
     )
 
     def run(self, ctx: AlbumContext) -> Iterable[Issue]:
         min_size = int(self.options.get("min_size", 0))
+        max_size = int(self.options.get("max_size", 0))
         want_front = bool(self.options.get("require_front_cover", True))
         known = [t for t in ctx.tracks if t.meta.pictures is not None]
         problems: dict[str, list[str]] = {}
-        sizes: set[str] = set()
+        sizes: dict[str, set[str]] = {}
+
+        def wrong_size(what: str, name: str, pictures: Iterable[EmbeddedPicture]) -> None:
+            problems.setdefault(what, []).append(name)
+            sizes.setdefault(what, set()).update(f"{p.width}x{p.height}" for p in pictures)
+
         for t in known:
             pictures = t.meta.pictures or ()
             front = next((p for p in pictures if p.is_front_cover), None)
@@ -336,19 +344,56 @@ class CoverArt(Check):
                 problems.setdefault("no picture marked front cover", []).append(t.rel_path.name)
             cover = front or (pictures[0] if pictures else None)
             if cover and min_size and 0 < min(cover.width, cover.height) < min_size:
-                problems.setdefault(f"a cover smaller than {min_size} px", []).append(
-                    t.rel_path.name
-                )
-                sizes.add(f"{cover.width}x{cover.height}")
+                wrong_size(f"a cover smaller than {min_size} px", t.rel_path.name, [cover])
+            # Every picture counts, not just the front cover: each is stored in every track.
+            large = [p for p in pictures if max(p.width, p.height) > max_size]
+            if max_size and large:
+                wrong_size(f"a picture larger than {max_size} px", t.rel_path.name, large)
         if not problems:
             return
-        parts = [
-            f"{_tracks_have(len(files), len(known))} {what}" for what, files in problems.items()
-        ]
-        message = "; ".join(parts)
-        if sizes:
-            message += f" ({', '.join(sorted(sizes))})"
-        yield self.issue(ctx.rel_path, message, files=problems)
+        parts = []
+        for what, files in problems.items():
+            part = f"{_tracks_have(len(files), len(known))} {what}"
+            if what in sizes:
+                part += f" ({', '.join(sorted(sizes[what]))})"
+            parts.append(part)
+        yield self.issue(ctx.rel_path, "; ".join(parts), files=problems)
+
+
+@register
+class CoverFile(Check):
+    id = COVER_FILE_CHECK
+    scope = Scope.ALBUM
+    description = (
+        'Album folders without a cover image file, e.g. names = ["cover.jpg"] (any one of the '
+        "names will do), or (info) with one named a little differently, such as Cover.jpg or "
+        "cover.jpeg. Off unless names is set."
+    )
+
+    def run(self, ctx: AlbumContext) -> Iterable[Issue]:
+        names = cover_names(self.options)
+        if not names:
+            return
+        found = find_cover(names, ctx.other_files)
+        if found is None:
+            yield self.issue(ctx.rel_path, f"No {' or '.join(names)} in the folder")
+            return
+        name, files = found
+        if len(files) > 1:
+            yield self.issue(
+                ctx.rel_path,
+                f"{' and '.join(files)} could both be {name}; keep one",
+                severity=Severity.INFO,
+                files=files,
+            )
+        elif files[0] != name:
+            yield self.issue(
+                ctx.rel_path,
+                f"{files[0]} should be named {name}",
+                severity=Severity.INFO,
+                current=str(ctx.rel_path / files[0]),
+                expected=str(ctx.rel_path / name),
+            )
 
 
 @register

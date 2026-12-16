@@ -1,5 +1,6 @@
 """The local tag checks from roadmap 6a: MBIDs, naming tags, artist counts, duplicates, gaps."""
 
+from dataclasses import replace
 from pathlib import PurePosixPath
 
 import pytest
@@ -9,6 +10,7 @@ from tagdrifter.checks.builtin_tags import (
     AlbumArtistMbidCount,
     ArtistMbidCount,
     CoverArt,
+    CoverFile,
     DuplicateTracks,
     MissingMbids,
     MissingTracks,
@@ -216,6 +218,62 @@ def test_cover_art_min_size() -> None:
     assert not list(CoverArt().run(tracks))  # off by default
     (issue,) = CoverArt({"min_size": 500}).run(tracks)
     assert issue.message == "2 of 3 tracks have a cover smaller than 500 px (300x300)"
+
+
+def test_cover_art_max_size() -> None:
+    tracks = album(
+        cover(1, FRONT),
+        cover(2, "3 image/jpeg 600x600"),
+        cover(3, "3 image/jpeg 600x600", "4 image/jpeg 500x900"),  # any picture, longer side
+        cover(4, "3 image/png 0x0"),  # unknown size
+    )
+    assert not list(CoverArt().run(tracks))  # off by default
+    (issue,) = CoverArt({"max_size": 600}).run(tracks)
+    assert issue.message == "2 of 4 tracks have a picture larger than 600 px (1200x1200, 500x900)"
+    assert issue.details["files"] == {"a picture larger than 600 px": ["1-01.flac", "1-03.flac"]}
+    # Each problem names its own sizes.
+    (issue,) = CoverArt({"min_size": 500, "max_size": 600}).run(
+        album(cover(1, "3 image/jpeg 300x300"), cover(2, FRONT))
+    )
+    assert issue.message == (
+        "1 of 2 tracks has a cover smaller than 500 px (300x300); "
+        "1 of 2 tracks has a picture larger than 600 px (1200x1200)"
+    )
+
+
+def test_cover_file() -> None:
+    bare = album(song(1))
+    assert not list(CoverFile().run(bare))  # off by default
+    (issue,) = CoverFile({"names": ["cover.jpg", "cover.png"]}).run(bare)
+    assert issue.message == "No cover.jpg or cover.png in the folder"
+    assert issue.subject == "Pixies/Doolittle"
+    for name in ("cover.jpg", "cover.png"):
+        having = replace(bare, other_files=("notes.txt", name))
+        assert not list(CoverFile({"names": ["cover.jpg", "cover.png"]}).run(having))
+    assert list(CoverFile({"names": "cover.jpg"}).run(replace(bare, other_files=("back.jpg",))))
+
+
+def test_cover_file_name() -> None:
+    def run(*files: str):
+        return list(
+            CoverFile({"names": ["cover.jpg", "cover.png"]}).run(
+                replace(album(song(1)), other_files=files)
+            )
+        )
+
+    for name, want in [
+        ("Cover.jpg", "cover.jpg"),
+        ("cover.jpeg", "cover.jpg"),
+        ("COVER.JPEG", "cover.jpg"),
+        ("Cover.PNG", "cover.png"),  # never to another format
+    ]:
+        (issue,) = run(name)
+        assert (issue.severity, issue.message) == ("info", f"{name} should be named {want}")
+        assert issue.details["expected"] == f"Pixies/Doolittle/{want}"
+    assert not run("cover.jpeg", "cover.png")  # an accepted name is there
+    (issue,) = run("Cover.jpg", "cover.jpeg")  # not ours to pick
+    assert issue.message == "Cover.jpg and cover.jpeg could both be cover.jpg; keep one"
+    assert "expected" not in issue.details
 
 
 CONSISTENT = ReplayGain({"expect": "consistent"})

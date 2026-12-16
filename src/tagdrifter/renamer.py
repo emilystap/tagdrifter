@@ -15,6 +15,8 @@ Safety rules (see CLAUDE.md, roadmap 5c):
 When all of an album's tracks go to one new folder that doesn't exist yet, the folder itself
 is renamed (so artwork, scans and other files go with it); otherwise tracks move one by one
 and the old folder is removed if it ends up empty. `.lrc`/`.txt` sidecars follow their track.
+A cover file with another spelling of its accepted name (`Cover.jpg`, `cover.jpeg`) is renamed
+too, on its own if need be, unless every track leaves the folder without it.
 
 Bulk renames (roadmap 5f): `plan_albums` plans several albums, each on its own with all its
 refusals, and also refuses albums whose moves land in the same folder as another selected
@@ -32,10 +34,12 @@ import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 from .config import Settings
 from .core import PathMatch, TrackMeta, compare_paths, path_key
+from .core.covers import cover_rename
 from .db import Store
 
 TRACK_LOCATION = "path.track_location"
@@ -52,7 +56,7 @@ class RenameError(Exception):
 
 @dataclass(frozen=True)
 class Move:
-    kind: str  # folder | file | sidecar
+    kind: str  # folder | file | sidecar | cover
     src: str  # library-relative, '/'-separated
     dst: str
 
@@ -77,6 +81,15 @@ class RenamePlan:
     @property
     def track_count(self) -> int:
         return sum(1 for m in self.moves if m.kind == "file")
+
+    @property
+    def summary(self) -> str:
+        """What it renames besides the folder, e.g. "2 tracks and the cover"."""
+        n = self.track_count
+        parts = [f"{n} track{'s' * (n != 1)}"] if n else []
+        if any(m.kind == "cover" for m in self.moves):
+            parts.append("the cover")
+        return " and ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -129,24 +142,25 @@ def plan_album(settings: Settings, store: Store, album: str) -> RenamePlan:
         for r in store.open_issues(check_id=TRACK_LOCATION, path_prefix=album)
         if r.album == album and r.details.get("expected")
     }
-    if not expected:
-        plan.problems.append("No renames are proposed for this folder.")
-        return plan
 
     # What is on disk now, compared with what the last scan read.
     audio: dict[str, tuple[int, int]] = {}
     sidecars: list[str] = []
-    subdirs: list[str] = []
+    others: list[str] = []
     for entry in os.scandir(folder):
-        if entry.is_dir(follow_symlinks=False):
-            subdirs.append(entry.name)
-        elif entry.is_file(follow_symlinks=False):
+        if entry.is_file(follow_symlinks=False):
             ext = os.path.splitext(entry.name)[1].lower()
             if ext in settings.audio_extensions:
                 st = entry.stat(follow_symlinks=False)
                 audio[entry.name] = (st.st_size, st.st_mtime_ns)
             elif ext in settings.sidecar_extensions:
                 sidecars.append(entry.name)
+            elif not any(fnmatchcase(entry.name, p) for p in settings.ignore_patterns):
+                others.append(entry.name)
+    cover = cover_rename(settings.cover_names, others)
+    if not expected and not cover:
+        plan.problems.append("No renames are proposed for this folder.")
+        return plan
     cached = store.files_in_folder(album)
     for name, stat in sorted(audio.items()):
         path = f"{album}/{name}"
@@ -220,6 +234,12 @@ def plan_album(settings: Settings, store: Store, album: str) -> RenamePlan:
                 plan.problems.append(f"{side_dst} already exists.")
                 continue
             plan.moves.append(Move("sidecar", f"{base}/{side_name}", side_dst))
+    if cover and (move_folder or any(t.parent == rel for t in targets.values())):
+        dst = f"{base}/{cover[1]}"
+        if not move_folder and not _free(root, f"{album}/{cover[0]}", dst):
+            plan.problems.append(f"{dst} already exists.")
+        else:
+            plan.moves.append(Move("cover", f"{base}/{cover[0]}", dst))
     if move_folder:
         # Inside the renamed folder, a file's new name must not be taken by a file that stays.
         staying = {path_key(n, case_sensitive=False) for n in os.listdir(folder)}

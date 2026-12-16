@@ -28,7 +28,7 @@
         <input type="hidden" name="album" value="{{ plan.album }}">
         <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
         <button type="submit" class="button primary">
-          Rename {{ plan.track_count }} track{% if plan.track_count != 1 %}s{% endif %}{% if plan.moves[0].kind == "folder" %} and the folder{% endif %}
+          Rename {{ plan.summary }}{% if plan.moves[0].kind == "folder" %}{% if plan.summary %} and {% endif %}the folder{% endif %}
         </button>
         <span class="muted small">Recorded on the Renames page, where it can be undone.</span>
       </form>

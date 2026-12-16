@@ -6,12 +6,14 @@
   {% endif %}
   {% if ok %}
     {% set tracks = ok | sum(attribute="track_count") %}
+    {% set covers = namespace(n=0) %}
+    {% for p in ok if p.moves | selectattr("kind", "equalto", "cover") | list %}{% set covers.n = covers.n + 1 %}{% endfor %}
     {% set folders = ok | selectattr("moves.0.kind", "equalto", "folder") | list | length %}
     <h3 class="bulk-title">
       {{ ok | length }} album{% if ok | length != 1 %}s{% endif %} ready to rename
     </h3>
     <p class="muted small">
-      {{ tracks }} track{% if tracks != 1 %}s{% endif %}{% if folders %}, {{ folders }} folder{% if folders != 1 %}s{% endif %} renamed{% endif %}.
+      {{ tracks }} track{% if tracks != 1 %}s{% endif %}{% if covers.n %}, {{ covers.n }} cover{% if covers.n != 1 %}s{% endif %}{% endif %}{% if folders %}, {{ folders }} folder{% if folders != 1 %}s{% endif %}{% endif %} renamed.
       Each album is renamed on its own and listed separately on the Renames page, where it can be
       undone; one that fails is put back and skipped. Expand an album to see its changes.
     </p>
@@ -23,7 +25,7 @@
               <span class="path">{{ p.album }}</span>
               <span class="muted small">
                 {% if p.moves[0].kind == "folder" %}→ <span class="path">{{ p.moves[0].dst }}</span> · {% endif %}
-                {{ p.track_count }} track{% if p.track_count != 1 %}s{% endif %}
+                {{ p.summary }}
               </span>
             </summary>
             <div class="bulk-moves"></div>

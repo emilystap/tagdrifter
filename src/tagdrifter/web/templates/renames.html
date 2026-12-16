@@ -24,7 +24,7 @@
         {% endif %}
       </div>
       <div class="muted small">
-        #{{ b["id"] }} · {{ b["created_at"] | timestamp }} · {{ b["tracks"] }} track{% if b["tracks"] != 1 %}s{% endif %}
+        #{{ b["id"] }} · {{ b["created_at"] | timestamp }} · {{ b["tracks"] }} track{% if b["tracks"] != 1 %}s{% endif %}{% if b["covers"] %} · cover{% endif %}
       </div>
       {% if b["error"] %}<div class="rename-problem small">{{ b["error"] }}</div>{% endif %}
       <details class="group-issues">
