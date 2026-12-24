@@ -58,7 +58,7 @@ API_ROOT = "https://musicbrainz.org/ws/2"
 # aliases, which Picard translates track titles from), artist credits (with artist aliases),
 # the release group, and the release's own aliases (translated album titles).
 RELEASE_INC = "recordings+artist-credits+release-groups+aliases"
-PROJECT_URL = "https://github.com/emilystap/tagdrifter"
+PROJECT_URL = "https://github.com/windhoundd/tagdrifter"
 USER_AGENT = f"TagDrifter/{__version__} ( {PROJECT_URL} )"
 MIN_INTERVAL = 1.5  # seconds from one response to the next request; the documented limit is 1/s
 BACKOFF = (15.0, 60.0)  # waits after a 503 before retrying; then give up for this run

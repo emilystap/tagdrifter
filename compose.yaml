@@ -2,7 +2,7 @@
 # Replace the /path/to/... host paths with your own; see docs/deployment.md.
 services:
   tagdrifter:
-    image: ghcr.io/emilystap/tagdrifter:latest
+    image: ghcr.io/windhoundd/tagdrifter:latest
     container_name: tagdrifter
     restart: unless-stopped
     user: "568:568" # needs read access to the library and write access to /data

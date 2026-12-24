@@ -13,7 +13,7 @@ present, are in the git-ignored `CLAUDE.local.md`.
   (where names differing only by case collide) and streamed by a music server.
 - Development uses `uv`. The test suite builds FLAC files on the fly, so no library is needed.
 - Work goes through feature branches and squash-merged PRs: `main` publishes
-  `ghcr.io/emilystap/tagdrifter:latest`, which deployments pull.
+  `ghcr.io/windhoundd/tagdrifter:latest`, which deployments pull.
 
 ## Architecture decisions (agreed)
 
@@ -71,7 +71,7 @@ present, are in the git-ignored `CLAUDE.local.md`.
    `/data` `/config`,
    HEALTHCHECK on `/healthz`), `compose.yaml`, `docs/deployment.md`, workflows `ci.yml` and
    `image.yml` (build, smoke test, then a `publish` job, the only one with `packages: write`,
-   pushes to `ghcr.io/emilystap/tagdrifter` from main and `v*`
+   pushes to `ghcr.io/windhoundd/tagdrifter` from main and `v*`
    tags). Image changes are tested by CI (build + smoke test) unless Docker is available locally.
    Both workflows start with a `changes` job (`.github/scripts/code-changed.sh`): if only
    `docs/**`, `CLAUDE.md` or `LICENSE` changed, `test`/`build` are skipped via `if:`, which
