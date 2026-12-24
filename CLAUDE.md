@@ -14,6 +14,10 @@ present, are in the git-ignored `CLAUDE.local.md`.
 - Development uses `uv`. The test suite builds FLAC files on the fly, so no library is needed.
 - Work goes through feature branches and squash-merged PRs: `main` publishes
   `ghcr.io/windhoundd/tagdrifter:latest`, which deployments pull.
+- **Releasing a version**: once `test` and `build` have finished on the `main` commit, tag that
+  commit `vX.Y.Z` and push the tag; `image.yml` publishes `X.Y.Z` and `X.Y`. The ruleset
+  "Protect version tags" (`v*`, no bypass) requires both checks on the tagged commit and blocks
+  moving or deleting the tag afterwards, so a bad release gets a new version number.
 
 ## Architecture decisions (agreed)
 
