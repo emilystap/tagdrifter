@@ -104,7 +104,7 @@ def test_release_request() -> None:
         f"https://musicbrainz.org/ws/2/release/{MAENARAWANAI}?inc={RELEASE_INC}&fmt=json"
     )
     assert request.get_header("User-agent") == USER_AGENT
-    assert "( https://github.com/emilystap/tagdrifter )" in USER_AGENT
+    assert "( https://github.com/windhoundd/tagdrifter )" in USER_AGENT
     assert request.get_header("Accept-encoding") == "gzip"
     with pytest.raises(ValueError):
         client.release("not-an-mbid")  # never sent
@@ -549,7 +549,7 @@ def test_successful_run_does_not_pause(library, tmp_path) -> None:
 def test_user_agent_contact() -> None:
     assert user_agent() == USER_AGENT
     assert user_agent("me@example.com").endswith(
-        "( me@example.com ; https://github.com/emilystap/tagdrifter )"
+        "( me@example.com ; https://github.com/windhoundd/tagdrifter )"
     )
     client, opener = client_with((200, {"id": "x"}))
     client = MusicBrainzClient(limiter=client.limiter, opener=opener, contact=" me@example.com ")

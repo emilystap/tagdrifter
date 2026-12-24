@@ -169,7 +169,7 @@ login. Keep the UI on your LAN either way.
 
 ## Docker
 
-The image is published to `ghcr.io/emilystap/tagdrifter` by GitHub Actions. It runs as UID/GID
+The image is published to `ghcr.io/windhoundd/tagdrifter` by GitHub Actions. It runs as UID/GID
 568 by default (change it with `user:`), serves on port 8080, reads the library at `/music`
 (mount it `:ro` unless you enable renaming) and keeps its database in `/data`.
 [`compose.yaml`](compose.yaml) is ready once you fill in your paths;
@@ -277,7 +277,7 @@ uv run ruff format .    # format
 ```
 
 Changes go through pull requests into `main`; the CI and Image workflows must pass, and `main`
-publishes `ghcr.io/emilystap/tagdrifter:latest`. Changes that only touch `docs/`, `CLAUDE.md`
+publishes `ghcr.io/windhoundd/tagdrifter:latest`. Changes that only touch `docs/`, `CLAUDE.md`
 or `LICENSE` skip the tests and the image build (the checks report as skipped), so merging
 them publishes no new image.
 

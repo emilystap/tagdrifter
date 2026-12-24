@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 EVENTS = frozenset({"new_issues", "failures", "triage"})
 MAX_ALBUMS = 10  # albums listed in a new-issues message
-USER_AGENT = f"tagdrifter/{__version__} (+https://github.com/emilystap/tagdrifter)"
+USER_AGENT = f"tagdrifter/{__version__} (+https://github.com/windhoundd/tagdrifter)"
 
 
 class NotifyError(Exception):

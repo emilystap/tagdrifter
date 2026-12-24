@@ -1,7 +1,7 @@
 # Deploying with Docker
 
 Tag Drifter runs as one container: the web UI plus scheduled scans. The image is built by GitHub
-Actions and published to `ghcr.io/emilystap/tagdrifter` (`latest` from `main`, `X.Y.Z` from
+Actions and published to `ghcr.io/windhoundd/tagdrifter` (`latest` from `main`, `X.Y.Z` from
 version tags). The image is public, so it pulls without registry credentials.
 [`compose.yaml`](../compose.yaml) works with Docker Compose, or with a NAS whose app installer
 accepts a compose file.
@@ -174,7 +174,7 @@ MusicBrainz asks every client to identify a way to reach whoever runs it. The Us
 always links to this project; to add your own address (recommended, so MusicBrainz can reach
 *you* rather than the project if your instance misbehaves), set
 `TAGDRIFTER_MUSICBRAINZ_CONTACT: "you@example.com"`. It is sent only to MusicBrainz, in the
-User-Agent header: `TagDrifter/0.1.0 ( you@example.com ; https://github.com/emilystap/tagdrifter )`.
+User-Agent header: `TagDrifter/0.1.0 ( you@example.com ; https://github.com/windhoundd/tagdrifter )`.
 
 ### Your own MusicBrainz server (optional)
 
@@ -358,7 +358,7 @@ anyway.
 ## Updating
 
 With the `latest` tag: `docker compose pull && docker compose up -d`. To pin a version
-instead, use `ghcr.io/emilystap/tagdrifter:X.Y.Z` in `compose.yaml`. Database
+instead, use `ghcr.io/windhoundd/tagdrifter:X.Y.Z` in `compose.yaml`. Database
 migrations run automatically on start.
 
 ## Health and logs

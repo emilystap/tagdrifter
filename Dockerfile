@@ -28,7 +28,7 @@ FROM python:3.13-slim@sha256:ae14d4ce8771606477a81446e7ef429edd6762305fc50c84507
 
 LABEL org.opencontainers.image.title="Tag Drifter" \
       org.opencontainers.image.description="Monitors a FLAC library for naming and tagging drift" \
-      org.opencontainers.image.source="https://github.com/emilystap/tagdrifter" \
+      org.opencontainers.image.source="https://github.com/windhoundd/tagdrifter" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 # The default user; run as another with `user:` in compose (it needs read access to the library).
