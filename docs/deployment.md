@@ -120,9 +120,12 @@ Tag Drifter can push to a [Gotify](https://gotify.net) server when something nee
   weren't open before: how many, and the albums they're in (up to 10). A scan with nothing new
   sends nothing. The first scan reports everything it finds.
 - **failures** (`failures`): a scan failed, or a rename or undo stopped partway and left files
-  half-moved (high priority).
+  half-moved (priority 9, so most clients show it as urgent).
 - **triage** (`triage`): with a [triage folder](#optional-a-triage-folder), the albums a run
   moved into the library, and new ones waiting there for your confirmation or a fix.
+  If nothing is waiting, the message has priority 2, which most clients show without a sound.
+
+All other messages have priority 5.
 
 1. In Gotify: *Apps* → *Create application* (e.g. "Tag Drifter") and copy its token.
 2. Add to `environment` in `compose.yaml`:

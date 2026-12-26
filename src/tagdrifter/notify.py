@@ -199,7 +199,7 @@ class Notifications:
     def scan_failed(self, error: str) -> None:
         if self.wants("failures"):
             self._send_later(
-                Notification("Tag Drifter: scan failed", md_escape(error), 8, "/scans")
+                Notification("Tag Drifter: scan failed", md_escape(error), 5, "/scans")
             )
 
     def rename_failed(self, album: str, error: str) -> None:
@@ -237,7 +237,9 @@ class Notifications:
             if moved and not waiting
             else f"Tag Drifter: {_plural(len(waiting), 'album')} in triage {need}"
         )
-        self._send_later(Notification(title, "\n".join(lines), 5, "/triage"))
+        # Albums that only moved need nothing from anyone: 2 arrives without a sound.
+        priority = 5 if waiting else 2
+        self._send_later(Notification(title, "\n".join(lines), priority, "/triage"))
 
     def send_test(self) -> str:
         """Send a test message now. Returns the service's confirmation; raises NotifyError."""

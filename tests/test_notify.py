@@ -190,7 +190,7 @@ def test_scan_failure_and_event_filter(tmp_path, gotify) -> None:
     runner.wait(10)
     runner.notifications.wait(10)
     [sent] = gotify.received
-    assert sent["title"] == "Tag Drifter: scan failed" and sent["priority"] == 8
+    assert sent["title"] == "Tag Drifter: scan failed" and sent["priority"] == 5
     assert "FileNotFoundError" in sent["message"]
 
     quiet = Settings(**{**settings.__dict__, "notify_on": frozenset({"new_issues"})})
@@ -209,6 +209,21 @@ def test_rename_left_half_done_is_notified(settings, gotify) -> None:
     assert sent["priority"] == 9 and sent["title"] == "Tag Drifter: rename needs attention"
     assert sent["message"].startswith(r"**Pixies/Hits\_\(1\)**")
     assert sent["extras"]["client::notification"]["click"]["url"] == "https://td.example/renames"
+
+
+def test_triage_is_quiet_unless_an_album_waits(settings, gotify) -> None:
+    settings = Settings(**{**settings.__dict__, "notify_on": frozenset({"triage"})})
+    notifications = Notifications(settings)
+    moved = [("Pixies/Hits", "Pixies/Hits")]
+    waiting = [("Adele/21", "confirm")]
+    for args in ((moved, []), ([], waiting), (moved, waiting)):
+        notifications.triage_finished(*args)
+        notifications.wait(10)
+    assert [(m["title"], m["priority"]) for m in gotify.received] == [
+        ("Tag Drifter: 1 album moved from triage", 2),
+        ("Tag Drifter: 1 album in triage needs you", 5),
+        ("Tag Drifter: 1 album in triage needs you", 5),
+    ]
 
 
 def test_unreachable_service_never_breaks_a_scan(library, tmp_path) -> None:
